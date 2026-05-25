@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EarningsBot — Hype Scanner</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0d1117; color: #c9d1d9; padding: 20px; }
+        h1 { color: #58a6ff; margin-bottom: 20px; font-size: 24px; }
+
+        .filters { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; padding: 16px; background: #161b22; border: 1px solid #30363d; border-radius: 8px; }
+        .filter-group { display: flex; flex-direction: column; gap: 4px; }
+        .filter-group label { font-size: 11px; color: #8b949e; text-transform: uppercase; letter-spacing: 0.5px; }
+        .filter-group input, .filter-group select { background: #0d1117; border: 1px solid #30363d; color: #c9d1d9; padding: 6px 10px; border-radius: 4px; font-size: 13px; }
+        .filter-group input:focus, .filter-group select:focus { outline: none; border-color: #58a6ff; }
+        .btn { background: #238636; color: #fff; border: none; padding: 8px 16px; border-radius: 4px; cursor: pointer; font-size: 13px; align-self: flex-end; }
+        .btn:hover { background: #2ea043; }
+        .btn-secondary { background: #30363d; }
+        .btn-secondary:hover { background: #484f58; }
+
+        .stats { display: flex; gap: 20px; margin-bottom: 16px; font-size: 13px; color: #8b949e; }
+        .stats span { color: #58a6ff; font-weight: 600; }
+
+        table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        thead { position: sticky; top: 0; }
+        th { background: #161b22; color: #8b949e; text-align: left; padding: 10px 12px; border-bottom: 2px solid #30363d; cursor: pointer; user-select: none; white-space: nowrap; }
+        th:hover { color: #c9d1d9; }
+        th.sorted-asc::after { content: " ▲"; color: #58a6ff; }
+        th.sorted-desc::after { content: " ▼"; color: #58a6ff; }
+        td { padding: 8px 12px; border-bottom: 1px solid #21262d; }
+        tr:hover { background: #161b22; }
+
+        .score-high { color: #3fb950; font-weight: 600; }
+        .score-mid { color: #d29922; font-weight: 600; }
+        .score-low { color: #8b949e; }
+        .mcap { color: #8b949e; }
+
+        .score-bar { display: inline-block; height: 6px; border-radius: 3px; margin-right: 8px; vertical-align: middle; }
+
+        .empty { text-align: center; padding: 60px 20px; color: #8b949e; }
+        .empty p { margin-bottom: 8px; }
+
+        .export-bar { display: flex; gap: 8px; margin-bottom: 12px; justify-content: flex-end; }
+    </style>
+</head>
+<body>
+    <h1>EarningsBot — Hype Scanner</h1>
+
+    <div class="filters">
+        <div class="filter-group">
+            <label>Min Score</label>
+            <input type="number" id="minScore" value="1" min="1" max="100">
+        </div>
+        <div class="filter-group">
+            <label>Max Score</label>
+            <input type="number" id="maxScore" value="100" min="1" max="100">
+        </div>
+        <div class="filter-group">
+            <label>Min Market Cap</label>
+            <select id="minMcap">
+                <option value="0">Any</option>
+                <option value="300000000">$300M+ (Small)</option>
+                <option value="2000000000">$2B+ (Mid)</option>
+                <option value="10000000000">$10B+ (Large)</option>
+            </select>
+        </div>
+        <div class="filter-group">
+            <label>Max Market Cap</label>
+            <select id="maxMcap">
+                <option value="999999999999">Any</option>
+                <option value="2000000000">Up to $2B (Small)</option>
+                <option value="10000000000">Up to $10B (Mid)</option>
+                <option value="50000000000">Up to $50B (Large)</option>
+            </select>
+        </div>
+        <div class="filter-group">
+            <label>Sector</label>
+            <select id="sector"><option value="">All</option></select>
+        </div>
+        <div class="filter-group">
+            <label>Earnings From</label>
+            <input type="date" id="fromDate">
+        </div>
+        <div class="filter-group">
+            <label>Earnings To</label>
+            <input type="date" id="toDate">
+        </div>
+        <button class="btn" onclick="fetchData()">Apply Filters</button>
+        <button class="btn btn-secondary" onclick="resetFilters()">Reset</button>
+    </div>
+
+    <div class="stats" id="stats"></div>
+
+    <div class="export-bar">
+        <button class="btn btn-secondary" onclick="exportCSV('hype_scores')">Export Scores CSV</button>
+        <button class="btn btn-secondary" onclick="exportCSV('earnings')">Export Earnings CSV</button>
+    </div>
+
+    <table>
+        <thead>
+            <tr>
+                <th data-col="ticker">Ticker</th>
+                <th data-col="composite_score">Score</th>
+                <th data-col="reddit_score">Reddit</th>
+                <th data-col="stocktwits_score">StockTwits</th>
+                <th data-col="twitter_score">Twitter</th>
+                <th data-col="gtrends_score">Trends</th>
+                <th data-col="market_cap">Market Cap</th>
+                <th data-col="earnings_date">Earnings</th>
+                <th>Sector</th>
+                <th data-col="scored_at">Scanned</th>
+            </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+    </table>
+
+    <div class="empty" id="empty" style="display:none;">
+        <p>No results found.</p>
+        <p>Run <code>python scan.py</code> to populate data, or adjust your filters.</p>
+    </div>
+
+    <script>
+        let currentSort = "composite_score";
+        let currentOrder = "desc";
+
+        function formatMcap(val) {
+            if (!val) return "—";
+            if (val >= 1e12) return "$" + (val / 1e12).toFixed(1) + "T";
+            if (val >= 1e9) return "$" + (val / 1e9).toFixed(1) + "B";
+            if (val >= 1e6) return "$" + (val / 1e6).toFixed(0) + "M";
+            return "$" + val.toLocaleString();
+        }
+
+        function scoreClass(score) {
+            if (score >= 70) return "score-high";
+            if (score >= 40) return "score-mid";
+            return "score-low";
+        }
+
+        function scoreBar(score, color) {
+            const width = Math.max(score, 2);
+            return `<span class="score-bar" style="width:${width}px;background:${color}"></span>${score}`;
+        }
+
+        function fetchData() {
+            const params = new URLSearchParams({
+                min_score: document.getElementById("minScore").value,
+                max_score: document.getElementById("maxScore").value,
+                min_mcap: document.getElementById("minMcap").value,
+                max_mcap: document.getElementById("maxMcap").value,
+                sector: document.getElementById("sector").value,
+                from_date: document.getElementById("fromDate").value,
+                to_date: document.getElementById("toDate").value,
+                sort: currentSort,
+                order: currentOrder,
+            });
+
+            fetch("/api/scans?" + params)
+                .then(r => r.json())
+                .then(data => {
+                    const tbody = document.getElementById("tbody");
+                    const empty = document.getElementById("empty");
+                    const stats = document.getElementById("stats");
+
+                    if (data.length === 0) {
+                        tbody.innerHTML = "";
+                        empty.style.display = "block";
+                        stats.innerHTML = "";
+                        return;
+                    }
+
+                    empty.style.display = "none";
+                    const avgScore = (data.reduce((s, r) => s + r.composite_score, 0) / data.length).toFixed(0);
+                    stats.innerHTML = `<span>${data.length}</span> tickers | Avg score: <span>${avgScore}</span>/100`;
+
+                    tbody.innerHTML = data.map(r => `
+                        <tr>
+                            <td><strong>${r.ticker}</strong></td>
+                            <td class="${scoreClass(r.composite_score)}">${scoreBar(r.composite_score, r.composite_score >= 70 ? '#3fb950' : r.composite_score >= 40 ? '#d29922' : '#484f58')}</td>
+                            <td>${r.reddit_score || 0}</td>
+                            <td>${r.stocktwits_score || 0}</td>
+                            <td>${r.twitter_score || 0}</td>
+                            <td>${r.gtrends_score || 0}</td>
+                            <td class="mcap">${formatMcap(r.market_cap)}</td>
+                            <td>${r.earnings_date}</td>
+                            <td>${r.sector || "—"}</td>
+                            <td>${r.scored_at ? r.scored_at.slice(0, 16) : "—"}</td>
+                        </tr>
+                    `).join("");
+
+                    // Update sort indicators
+                    document.querySelectorAll("th").forEach(th => {
+                        th.classList.remove("sorted-asc", "sorted-desc");
+                        if (th.dataset.col === currentSort) {
+                            th.classList.add(currentOrder === "asc" ? "sorted-asc" : "sorted-desc");
+                        }
+                    });
+                });
+        }
+
+        function resetFilters() {
+            document.getElementById("minScore").value = 1;
+            document.getElementById("maxScore").value = 100;
+            document.getElementById("minMcap").value = 0;
+            document.getElementById("maxMcap").value = 999999999999;
+            document.getElementById("sector").value = "";
+            document.getElementById("fromDate").value = "";
+            document.getElementById("toDate").value = "";
+            currentSort = "composite_score";
+            currentOrder = "desc";
+            fetchData();
+        }
+
+        function exportCSV(table) {
+            window.open("/api/export?table=" + table);
+        }
+
+        // Column sorting
+        document.querySelectorAll("th[data-col]").forEach(th => {
+            th.addEventListener("click", () => {
+                const col = th.dataset.col;
+                if (currentSort === col) {
+                    currentOrder = currentOrder === "desc" ? "asc" : "desc";
+                } else {
+                    currentSort = col;
+                    currentOrder = "desc";
+                }
+                fetchData();
+            });
+        });
+
+        // Load sectors dropdown
+        fetch("/api/sectors")
+            .then(r => r.json())
+            .then(sectors => {
+                const sel = document.getElementById("sector");
+                sectors.forEach(s => {
+                    const opt = document.createElement("option");
+                    opt.value = s;
+                    opt.textContent = s;
+                    sel.appendChild(opt);
+                });
+            });
+
+        // Initial load
+        fetchData();
+    </script>
+</body>
+</html>

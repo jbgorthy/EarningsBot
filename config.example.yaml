@@ -1,0 +1,40 @@
+# EarningsBot Configuration Reference
+# Non-secret parameters only. All API keys/tokens live in macOS Keychain.
+# See CLAUDE.md for keychain service/account pairs.
+#
+# These values are defined as module-level constants in the source files.
+# This file documents them for reference — edit the constants directly.
+
+# --- scan.py ---
+# (No configurable constants — filters are applied in the web UI)
+
+# --- observe.py ---
+# WATCHLIST: dict of tickers to observe
+#   Format: {ticker: {"earnings_date": "YYYY-MM-DD", "duration_days": N}}
+
+# --- trading/observer.py ---
+# SNAPSHOT_INTERVAL_MINUTES: 60  — how often to snapshot options chain
+
+# --- scoring/hype_scorer.py ---
+# Weights (must sum to 1.0):
+#   W_REDDIT: 0.40
+#   W_STOCKTWITS: 0.20
+#   W_TWITTER: 0.20
+#   W_GTRENDS: 0.20
+#
+# Market cap dampening:
+#   MCAP_DAMPEN_FLOOR: 2B — no dampening below this
+#   MCAP_DAMPEN_CEILING: 500B — max dampening
+#   MIN_DAMPEN_FACTOR: 0.3 — mega-caps get score * 0.3
+
+# --- collectors/reddit.py ---
+# DEFAULT_SUBREDDITS: wallstreetbets, options, stocks, smallstreetbets
+# LOOKBACK_HOURS: 72
+# POST_LIMIT: 500
+
+# --- collectors/earnings_calendar.py ---
+# LOOKAHEAD_DAYS: 14
+
+# --- Web UI (ui/app.py) ---
+# Default port: 8050 (override with --port flag)
+# Filters: min/max score, min/max market cap, sector, date range
